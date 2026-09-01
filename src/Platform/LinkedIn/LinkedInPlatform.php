@@ -55,6 +55,18 @@ class LinkedInPlatform extends BasePlatform implements PlatformInterface
         ]);
     }
 
+    public function uploadImage(string $uploadUrl, string $contents, string $contentType): array
+    {
+        return $this->http->putBinary($uploadUrl, $contents, [
+            'Content-Type' => $contentType,
+        ]);
+    }
+
+    public function getMedia(string $url): array
+    {
+        return $this->http->getBinary($url);
+    }
+
     public function requireAuthentication(): void
     {
         $this->requireToken();

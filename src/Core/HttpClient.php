@@ -57,6 +57,39 @@ class HttpClient
                 'headers' => $headers,
                 'json' => $data,
             ]);
+            $data = $this->parseResponse($response);
+            $responseId = $response->getHeaderLine('X-RestLi-Id');
+
+            return $responseId && ! isset($data['id'])
+                ? array_merge($data, ['id' => $responseId])
+                : $data;
+        } catch (ClientException $e) {
+            return $this->handleException($e);
+        }
+    }
+
+    public function getBinary(string $url): array
+    {
+        try {
+            $response = $this->client->get($url);
+
+            return [
+                'contents' => (string) $response->getBody(),
+                'content_type' => $response->getHeaderLine('Content-Type'),
+            ];
+        } catch (ClientException $e) {
+            return $this->handleException($e);
+        }
+    }
+
+    public function putBinary(string $url, string $contents, array $headers = []): array
+    {
+        try {
+            $response = $this->client->put($url, [
+                'headers' => $headers,
+                'body' => $contents,
+            ]);
+
             return $this->parseResponse($response);
         } catch (ClientException $e) {
             return $this->handleException($e);
