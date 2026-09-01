@@ -25,30 +25,30 @@ class TikTokPosts implements PostsInterface
             return new PostResult(false, null, 'TikTok requires a video.');
         }
 
-        $video = $this->loadVideo((string) $mediaPaths[0]);
+        $postInfo = $this->getPostInfo($post);
+
+        if ($postInfo instanceof PostResult) {
+            return $postInfo;
+        }
+
+        $videoPath = (string) $mediaPaths[0];
+
+        if (filter_var($videoPath, FILTER_VALIDATE_URL)) {
+            return $this->publishFromUrl($postInfo, $videoPath);
+        }
+
+        $video = $this->loadVideo($videoPath);
 
         if ($video instanceof PostResult) {
             return $video;
         }
 
-        $chunkSize = 5 * 1024 * 1024;
         $videoSize = strlen($video['contents']);
+        $minimumChunkSize = 5 * 1024 * 1024;
+        $chunkSize = $videoSize <= $minimumChunkSize ? $videoSize : $minimumChunkSize;
         $chunkCount = (int) ceil($videoSize / $chunkSize);
-        $metadata = $post->getMetadata();
-        $privacyLevel = $metadata['privacy_level'] ?? 'SELF_ONLY';
-
-        if (! in_array($privacyLevel, ['PUBLIC_TO_EVERYONE', 'MUTUAL_FOLLOW_FRIENDS', 'SELF_ONLY'], true)) {
-            return new PostResult(false, null, 'Invalid TikTok privacy level.');
-        }
-
         $response = $this->platform->initializeVideoPublish([
-            'post_info' => [
-                'title' => $post->getContent(),
-                'privacy_level' => $privacyLevel,
-                'disable_duet' => (bool) ($metadata['disable_duet'] ?? false),
-                'disable_comment' => (bool) ($metadata['disable_comment'] ?? false),
-                'disable_stitch' => (bool) ($metadata['disable_stitch'] ?? false),
-            ],
+            'post_info' => $postInfo,
             'source_info' => [
                 'source' => 'FILE_UPLOAD',
                 'video_size' => $videoSize,
@@ -80,6 +80,39 @@ class TikTokPosts implements PostsInterface
         }
 
         return $this->platform->publishResponse($response);
+    }
+
+    protected function publishFromUrl(array $postInfo, string $videoUrl): PostResult
+    {
+        if (strtolower((string) parse_url($videoUrl, PHP_URL_SCHEME)) !== 'https') {
+            return new PostResult(false, null, 'TikTok video URLs must use HTTPS.');
+        }
+
+        return $this->platform->publishResponse($this->platform->initializeVideoPublish([
+            'post_info' => $postInfo,
+            'source_info' => [
+                'source' => 'PULL_FROM_URL',
+                'video_url' => $videoUrl,
+            ],
+        ]));
+    }
+
+    protected function getPostInfo(Post $post): array|PostResult
+    {
+        $metadata = $post->getMetadata();
+        $privacyLevel = $metadata['privacy_level'] ?? 'SELF_ONLY';
+
+        if (! in_array($privacyLevel, ['PUBLIC_TO_EVERYONE', 'MUTUAL_FOLLOW_FRIENDS', 'SELF_ONLY'], true)) {
+            return new PostResult(false, null, 'Invalid TikTok privacy level.');
+        }
+
+        return [
+            'title' => $post->getContent(),
+            'privacy_level' => $privacyLevel,
+            'disable_duet' => (bool) ($metadata['disable_duet'] ?? false),
+            'disable_comment' => (bool) ($metadata['disable_comment'] ?? false),
+            'disable_stitch' => (bool) ($metadata['disable_stitch'] ?? false),
+        ];
     }
 
     protected function loadVideo(string $mediaPath): array|PostResult

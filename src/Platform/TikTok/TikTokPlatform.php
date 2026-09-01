@@ -63,6 +63,7 @@ class TikTokPlatform extends BasePlatform implements PlatformInterface
     {
         return $this->http->putBinary($uploadUrl, $contents, [
             'Content-Type' => $contentType,
+            'Content-Length' => (string) strlen($contents),
             'Content-Range' => $contentRange,
         ]);
     }
