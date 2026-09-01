@@ -13,7 +13,7 @@ use Xfix\Myriad\Models\PostResult;
 class TikTokPlatform extends BasePlatform implements PlatformInterface
 {
     protected string $platform = 'tiktok';
-    protected string $domain = 'https://open-api.tiktok.com/v2';
+    protected string $domain = 'https://open.tiktokapis.com/v2';
 
     public function __construct($auth, $http, $config)
     {
