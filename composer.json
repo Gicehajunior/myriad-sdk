@@ -1,12 +1,14 @@
 {
     "name": "xfix/myriad",
     "description": "All-in-one social media management SDK for Facebook, Instagram, LinkedIn, TikTok, and more.",
+    "keywords": ["social media", "SDK", "Facebook", "Instagram", "LinkedIn", "TikTok"],
     "type": "library",
     "license": "MIT",
+    "version": "1.0.0",
     "authors": [
         {
-        "name": "Xfix Global Solutions",
-        "email": "dev@xfixglobal.com"
+            "name": "Xfix Global Solutions",
+            "email": "info@xfixglobal.com"
         }
     ],
     "minimum-stability": "stable",
@@ -15,7 +17,7 @@
         "guzzlehttp/guzzle": "^7.0",
         "ext-json": "*",
         "ext-curl": "*"
-    },
+    }, 
     "autoload": {
         "psr-4": {
         "Xfix\\Myriad\\": "src/"
