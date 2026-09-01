@@ -20,11 +20,7 @@ class FacebookPosts implements PostsInterface
      */
     protected string $apiVersion = 'v26.0';
 
-    public function __construct(
-        AuthManager $auth,
-        Config $config,
-        HttpClient $http
-    ) {
+    public function __construct(AuthManager $auth, Config $config, HttpClient $http) {
         $this->auth = $auth;
         $this->config = $config;
         $this->http = $http;
@@ -55,9 +51,7 @@ class FacebookPosts implements PostsInterface
          * Page ID is supplied when the Facebook connection
          * is initialized.
          */
-        $pageId = $this->auth
-            ->getAdditional('facebook')['page_id']
-            ?? null;
+        $pageId = $this->auth->getAdditional('facebook')['page_id'] ?? null;
 
         if (!$pageId) {
             return new PostResult(
@@ -108,9 +102,7 @@ class FacebookPosts implements PostsInterface
         /*
          * Page ID is supplied with the connection.
          */
-        $pageId = $this->auth
-            ->getAdditional('facebook')['page_id']
-            ?? null;
+        $pageId = $this->auth ->getAdditional('facebook')['page_id'] ?? null;
 
         if (!$pageId) {
             return new PostResult(
@@ -130,11 +122,12 @@ class FacebookPosts implements PostsInterface
     /**
      * Publish to a single Facebook Page.
      */
-    protected function publishToPage(
-        Post $post,
-        string $pageId,
-        string $pageToken
-    ): PostResult {
+    protected function publishToPage(Post $post, string $pageId, string $pageToken): PostResult
+    {
+
+        if ($post->hasMedia()) {
+            return $this->publishMediaPost($post, $pageId, $pageToken);
+        }
 
         $url = "https://graph.facebook.com/{$this->apiVersion}/{$pageId}/feed";
 
@@ -142,23 +135,6 @@ class FacebookPosts implements PostsInterface
             'message' => $post->getContent(),
             'access_token' => $pageToken,
         ];
-
-        /*
-         * Add media/link when available.
-         */
-        if ($post->hasMedia()) {
-
-            $media = $post->getMedia();
-
-            $firstMedia = $media[0] ?? null;
-
-            if (
-                $firstMedia &&
-                filter_var($firstMedia, FILTER_VALIDATE_URL)
-            ) {
-                $params['link'] = $firstMedia;
-            }
-        }
 
         $response = $this->http->post(
             $url,
@@ -171,11 +147,8 @@ class FacebookPosts implements PostsInterface
     /**
      * Schedule a post on a single Facebook Page.
      */
-    protected function scheduleToPage(
-        Post $post,
-        string $pageId,
-        string $pageToken
-    ): PostResult {
+    protected function scheduleToPage(Post $post, string $pageId, string $pageToken): PostResult
+    {
 
         $scheduledAt = $post->getScheduledAt();
 
@@ -187,29 +160,117 @@ class FacebookPosts implements PostsInterface
             );
         }
 
-        $url = "https://graph.facebook.com/{$this->apiVersion}/{$pageId}/feed";
+        return $post->hasMedia()
+            ? $this->publishMediaPost($post, $pageId, $pageToken, $scheduledAt->getTimestamp())
+            : $this->publishFeedPost($post->getContent(), $pageId, $pageToken, [], $scheduledAt->getTimestamp());
+    }
 
+    protected function publishMediaPost(Post $post, string $pageId, string $pageToken, ?int $scheduledAt = null): PostResult
+    {
+        $media = array_values(array_filter($post->getMedia(), fn ($item) => trim((string) $item) !== ''));
+
+        if (count($media) === 1) {
+            return $this->publishPhoto($media[0], $post->getContent(), $pageId, $pageToken, $scheduledAt);
+        }
+
+        $photoIds = [];
+
+        foreach ($media as $item) {
+            $response = $this->uploadUnpublishedPhoto($item, $pageId, $pageToken);
+
+            if (! isset($response['id'])) {
+                return $this->parseResponse($response);
+            }
+
+            $photoIds[] = $response['id'];
+        }
+
+        return $this->publishFeedPost($post->getContent(), $pageId, $pageToken, $photoIds, $scheduledAt);
+    }
+
+    protected function publishPhoto(string $media, string $caption, string $pageId, string $pageToken, ?int $scheduledAt): PostResult
+    {
         $params = [
-            'message' => $post->getContent(),
-            'scheduled_publish_time' => $scheduledAt->getTimestamp(),
-            'published' => false,
+            'caption' => $caption,
             'access_token' => $pageToken,
         ];
 
-        $response = $this->http->post(
-            $url,
-            $params
-        );
+        if ($scheduledAt) {
+            $params['published'] = 'false';
+            $params['scheduled_publish_time'] = $scheduledAt;
+        }
+
+        $response = $this->postPhoto($media, $pageId, $params);
 
         return $this->parseResponse($response);
+    }
+
+    protected function uploadUnpublishedPhoto(string $media, string $pageId, string $pageToken): array
+    {
+        return $this->postPhoto($media, $pageId, [
+            'published' => 'false',
+            'access_token' => $pageToken,
+        ]);
+    }
+
+    protected function publishFeedPost(string $message, string $pageId, string $pageToken, array $photoIds, ?int $scheduledAt): PostResult
+    {
+        $params = [
+            'message' => $message,
+            'access_token' => $pageToken,
+        ];
+
+        if ($photoIds) {
+            $params['attached_media'] = json_encode(array_map(
+                fn ($photoId) => ['media_fbid' => $photoId],
+                $photoIds
+            ));
+        }
+
+        if ($scheduledAt) {
+            $params['published'] = 'false';
+            $params['scheduled_publish_time'] = $scheduledAt;
+        }
+
+        return $this->parseResponse($this->http->post(
+            "https://graph.facebook.com/{$this->apiVersion}/{$pageId}/feed",
+            $params
+        ));
+    }
+
+    protected function postPhoto(string $media, string $pageId, array $params): array
+    {
+        $url = "https://graph.facebook.com/{$this->apiVersion}/{$pageId}/photos";
+
+        if (filter_var($media, FILTER_VALIDATE_URL)) {
+            $params['url'] = $media;
+
+            return $this->http->post($url, $params);
+        }
+
+        if (! is_file($media) || ! is_readable($media)) {
+            return ['error' => ['message' => 'Facebook image file is missing or unreadable.']];
+        }
+
+        $multipart = array_map(
+            fn ($value, $name) => ['name' => $name, 'contents' => (string) $value],
+            $params,
+            array_keys($params)
+        );
+        $multipart[] = [
+            'name' => 'source',
+            'contents' => fopen($media, 'r'),
+            'filename' => basename($media),
+        ];
+
+        return $this->http->post($url, $multipart, [], true);
     }
 
     /**
      * Convert a Facebook API response into a PostResult.
      */
-    protected function parseResponse(
-        array $response
-    ): PostResult {
+    protected function parseResponse(array $response): PostResult
+    {
 
         if (isset($response['id'])) {
 
