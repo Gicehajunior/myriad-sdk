@@ -50,6 +50,19 @@ class HttpClient
         }
     }
 
+    public function postJson(string $url, array $data = [], array $headers = []): array
+    {
+        try {
+            $response = $this->client->post($url, [
+                'headers' => $headers,
+                'json' => $data,
+            ]);
+            return $this->parseResponse($response);
+        } catch (ClientException $e) {
+            return $this->handleException($e);
+        }
+    }
+
     public function put(string $url, array $data = [], array $headers = []): array
     {
         try {

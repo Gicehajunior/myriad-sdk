@@ -4,7 +4,7 @@
     "keywords": ["social media", "SDK", "Facebook", "Instagram", "LinkedIn", "TikTok"],
     "type": "library",
     "license": "MIT",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "authors": [
         {
             "name": "Xfix Global Solutions",
@@ -20,7 +20,7 @@
     }, 
     "autoload": {
         "psr-4": {
-        "Xfix\\Myriad\\": "src/"
+            "Xfix\\Myriad\\": "src/"
         }
     },
     "require-dev": {

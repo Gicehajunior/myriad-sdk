@@ -5,6 +5,7 @@ namespace Xfix\Myriad\Platform;
 use Xfix\Myriad\Core\AuthManager;
 use Xfix\Myriad\Core\HttpClient;
 use Xfix\Myriad\Core\Config;
+use Xfix\Myriad\Models\PostResult;
 
 abstract class BasePlatform
 {

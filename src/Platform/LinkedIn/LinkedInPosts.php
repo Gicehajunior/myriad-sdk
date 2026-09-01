@@ -4,9 +4,9 @@ namespace Xfix\Myriad\Platform\LinkedIn;
 
 use Xfix\Myriad\Models\Post;
 use Xfix\Myriad\Models\PostResult;
-use Xfix\Myriad\Platform\PostsManagerInterface;
+use Xfix\Myriad\Platform\PostsInterface;
 
-class LinkedInPosts implements PostsManagerInterface
+class LinkedInPosts implements PostsInterface
 {
     protected LinkedInPlatform $platform;
 
@@ -17,16 +17,17 @@ class LinkedInPosts implements PostsManagerInterface
 
     public function publish(Post $post): PostResult
     {
-        $this->platform->requireToken();
-        $personId = $this->platform->getAdditional()['person_id'] ?? null;
+        $this->platform->requireAuthentication();
+        $organizationUrn = $this->platform->getOrganizationUrn();
+        $personId = $this->platform->getPersonId();
 
-        if (!$personId) {
+        if (!$organizationUrn && !$personId) {
             return new PostResult(false, null, 'LinkedIn person ID is required.');
         }
 
         $url = $this->platform->getEndpoint('ugcPosts');
         $data = [
-            'author' => 'urn:li:person:' . $personId,
+            'author' => $organizationUrn ?: 'urn:li:person:' . $personId,
             'lifecycleState' => 'PUBLISHED',
             'specificContent' => [
                 'com.linkedin.ugc.ShareContent' => [
@@ -36,11 +37,13 @@ class LinkedInPosts implements PostsManagerInterface
                     'shareMediaCategory' => 'NONE',
                 ],
             ],
-            'visibility' => 'PUBLIC',
+            'visibility' => [
+                'com.linkedin.ugc.MemberNetworkVisibility' => 'PUBLIC',
+            ],
         ];
 
-        $response = $this->platform->http->post($url, $data);
-        return $this->platform->parseResponse($response);
+        $response = $this->platform->post($url, $data);
+        return $this->platform->publishResponse($response);
     }
 
     public function schedule(Post $post): PostResult
