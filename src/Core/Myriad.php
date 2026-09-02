@@ -6,6 +6,7 @@ use Xfix\Myriad\Platform\Facebook\Adapter as FacebookAdapter;
 use Xfix\Myriad\Platform\Instagram\Adapter as InstagramAdapter;
 use Xfix\Myriad\Platform\LinkedIn\Adapter as LinkedInAdapter;
 use Xfix\Myriad\Platform\TikTok\Adapter as TikTokAdapter;
+use Xfix\Myriad\Platform\Youtube\Adapter as YoutubeAdapter;
 
 class Myriad
 {
@@ -39,6 +40,11 @@ class Myriad
     public function tiktok(): TikTokAdapter
     {
         return $this->platform('tiktok', TikTokAdapter::class);
+    }
+
+    public function youtube(): YoutubeAdapter
+    {
+        return $this->platform('youtube', YoutubeAdapter::class);
     }
 
     protected function platform(string $key, string $class)

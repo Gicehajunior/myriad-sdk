@@ -68,6 +68,23 @@ class HttpClient
         }
     }
 
+    public function postJsonWithHeaders(string $url, array $data = [], array $headers = []): array
+    {
+        try {
+            $response = $this->client->post($url, [
+                'headers' => $headers,
+                'json' => $data,
+            ]);
+
+            return [
+                'data' => $this->parseResponse($response),
+                'headers' => $response->getHeaders(),
+            ];
+        } catch (ClientException $e) {
+            return $this->handleException($e);
+        }
+    }
+
     public function getBinary(string $url): array
     {
         try {
