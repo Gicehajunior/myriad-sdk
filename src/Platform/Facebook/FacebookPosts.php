@@ -170,6 +170,10 @@ class FacebookPosts implements PostsInterface
         $media = array_values(array_filter($post->getMedia(), fn ($item) => trim((string) $item) !== ''));
 
         if (count($media) === 1) {
+            $ext = strtolower(pathinfo($media[0], PATHINFO_EXTENSION));
+            if (in_array($ext, ['mp4', 'mov', 'avi', 'mkv', 'webm'], true)) {
+                return $this->publishVideo($media[0], $post->getContent(), $pageId, $pageToken, $scheduledAt);
+            }
             return $this->publishPhoto($media[0], $post->getContent(), $pageId, $pageToken, $scheduledAt);
         }
 
@@ -203,6 +207,43 @@ class FacebookPosts implements PostsInterface
         $response = $this->postPhoto($media, $pageId, $params);
 
         return $this->parseResponse($response);
+    }
+
+    protected function publishVideo(string $media, string $description, string $pageId, string $pageToken, ?int $scheduledAt): PostResult
+    {
+        $params = [
+            'description' => $description,
+            'access_token' => $pageToken,
+        ];
+
+        if ($scheduledAt) {
+            $params['published'] = 'false';
+            $params['scheduled_publish_time'] = $scheduledAt;
+        }
+
+        $url = "https://graph.facebook.com/{$this->apiVersion}/{$pageId}/videos";
+
+        if (filter_var($media, FILTER_VALIDATE_URL)) {
+            $params['file_url'] = $media;
+            return $this->parseResponse($this->http->post($url, $params));
+        }
+
+        if (! is_file($media) || ! is_readable($media)) {
+            return new PostResult(false, null, 'Facebook video file is missing or unreadable.');
+        }
+
+        $multipart = array_map(
+            fn ($value, $name) => ['name' => $name, 'contents' => (string) $value],
+            $params,
+            array_keys($params)
+        );
+        $multipart[] = [
+            'name' => 'source',
+            'contents' => fopen($media, 'r'),
+            'filename' => basename($media),
+        ];
+
+        return $this->parseResponse($this->http->post($url, $multipart, [], true));
     }
 
     protected function uploadUnpublishedPhoto(string $media, string $pageId, string $pageToken): array
