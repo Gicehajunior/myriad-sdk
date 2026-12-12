@@ -68,6 +68,23 @@ class TikTokPlatform extends BasePlatform implements PlatformInterface
         ]);
     }
 
+    public function initializeImagePublish(array $data): array
+    {
+        return $this->http->postJson(
+            $this->getEndpoint('post/publish/image/init/'),
+            $data,
+            ['Authorization' => 'Bearer ' . $this->getToken()]
+        );
+    }
+
+    public function uploadImage(string $uploadUrl, string $contents, string $contentType): array
+    {
+        return $this->http->putBinary($uploadUrl, $contents, [
+            'Content-Type' => $contentType,
+            'Content-Length' => (string) strlen($contents),
+        ]);
+    }
+
     public function getMedia(string $url): array
     {
         return $this->http->getBinary($url);

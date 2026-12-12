@@ -21,10 +21,66 @@ class TikTokPosts implements PostsInterface
 
         $mediaPaths = array_values(array_filter($post->getMedia()));
 
-        if (count($mediaPaths) !== 1) {
-            return new PostResult(false, null, 'TikTok requires a video.');
+        if (empty($mediaPaths)) {
+            return new PostResult(false, null, 'TikTok requires at least one media file (video or image).');
         }
 
+        // Detect media type: if any media is a video, use video publishing;
+        // otherwise use image publishing (supports single image or carousel).
+        $hasVideo = false;
+        foreach ($mediaPaths as $mediaPath) {
+            $media = $this->loadMedia($mediaPath);
+            if ($media instanceof PostResult) {
+                return $media;
+            }
+            if (str_starts_with($media['content_type'], 'video/')) {
+                $hasVideo = true;
+                break;
+            }
+        }
+
+        if ($hasVideo) {
+            return $this->publishVideo($post, $mediaPaths);
+        }
+
+        return $this->publishImage($post, $mediaPaths);
+    }
+
+    protected function publishFromUrl(array $postInfo, string $videoUrl): PostResult
+    {
+        if (strtolower((string) parse_url($videoUrl, PHP_URL_SCHEME)) !== 'https') {
+            return new PostResult(false, null, 'TikTok video URLs must use HTTPS.');
+        }
+
+        return $this->platform->publishResponse($this->platform->initializeVideoPublish([
+            'post_info' => $postInfo,
+            'source_info' => [
+                'source' => 'PULL_FROM_URL',
+                'video_url' => $videoUrl,
+            ],
+        ]));
+    }
+
+    protected function getPostInfo(Post $post): array|PostResult
+    {
+        $metadata = $post->getMetadata();
+        $privacyLevel = $metadata['privacy_level'] ?? 'SELF_ONLY';
+
+        if (! in_array($privacyLevel, ['PUBLIC_TO_EVERYONE', 'MUTUAL_FOLLOW_FRIENDS', 'SELF_ONLY'], true)) {
+            return new PostResult(false, null, 'Invalid TikTok privacy level.');
+        }
+
+        return [
+            'title' => $post->getContent(),
+            'privacy_level' => $privacyLevel,
+            'disable_duet' => (bool) ($metadata['disable_duet'] ?? false),
+            'disable_comment' => (bool) ($metadata['disable_comment'] ?? false),
+            'disable_stitch' => (bool) ($metadata['disable_stitch'] ?? false),
+        ];
+    }
+
+    protected function publishVideo(Post $post, array $mediaPaths): PostResult
+    {
         $postInfo = $this->getPostInfo($post);
 
         if ($postInfo instanceof PostResult) {
@@ -37,7 +93,7 @@ class TikTokPosts implements PostsInterface
             return $this->publishFromUrl($postInfo, $videoPath);
         }
 
-        $video = $this->loadVideo($videoPath);
+        $video = $this->loadMedia($videoPath);
 
         if ($video instanceof PostResult) {
             return $video;
@@ -82,62 +138,95 @@ class TikTokPosts implements PostsInterface
         return $this->platform->publishResponse($response);
     }
 
-    protected function publishFromUrl(array $postInfo, string $videoUrl): PostResult
+    protected function publishImage(Post $post, array $mediaPaths): PostResult
     {
-        if (strtolower((string) parse_url($videoUrl, PHP_URL_SCHEME)) !== 'https') {
-            return new PostResult(false, null, 'TikTok video URLs must use HTTPS.');
+        $postInfo = $this->getPostInfo($post);
+
+        if ($postInfo instanceof PostResult) {
+            return $postInfo;
         }
 
-        return $this->platform->publishResponse($this->platform->initializeVideoPublish([
+        $imageSizes = [];
+        $imageContents = [];
+
+        foreach ($mediaPaths as $index => $mediaPath) {
+            $media = $this->loadMedia($mediaPath);
+
+            if ($media instanceof PostResult) {
+                return $media;
+            }
+
+            if (str_starts_with($media['content_type'], 'video/')) {
+                return new PostResult(false, null, 'TikTok image posts cannot contain video files. Use video publishing instead.');
+            }
+
+            $imageSizes[] = [
+                'size' => 'ORIGINAL',
+                'image_size_bytes' => strlen($media['contents']),
+            ];
+
+            $imageContents[] = $media;
+        }
+
+        $response = $this->platform->initializeImagePublish([
             'post_info' => $postInfo,
             'source_info' => [
-                'source' => 'PULL_FROM_URL',
-                'video_url' => $videoUrl,
+                'source' => 'FILE_UPLOAD',
+                'image_sizes' => $imageSizes,
             ],
-        ]));
-    }
+        ]);
 
-    protected function getPostInfo(Post $post): array|PostResult
-    {
-        $metadata = $post->getMetadata();
-        $privacyLevel = $metadata['privacy_level'] ?? 'SELF_ONLY';
+        $uploadUrl = $response['data']['upload_url'] ?? null;
 
-        if (! in_array($privacyLevel, ['PUBLIC_TO_EVERYONE', 'MUTUAL_FOLLOW_FRIENDS', 'SELF_ONLY'], true)) {
-            return new PostResult(false, null, 'Invalid TikTok privacy level.');
+        if (! $uploadUrl) {
+            return $this->platform->publishResponse($response);
         }
 
-        return [
-            'title' => $post->getContent(),
-            'privacy_level' => $privacyLevel,
-            'disable_duet' => (bool) ($metadata['disable_duet'] ?? false),
-            'disable_comment' => (bool) ($metadata['disable_comment'] ?? false),
-            'disable_stitch' => (bool) ($metadata['disable_stitch'] ?? false),
-        ];
+        $uploadUrls = is_array($uploadUrl) ? $uploadUrl : [$uploadUrl];
+
+        foreach ($uploadUrls as $index => $url) {
+            if (! isset($imageContents[$index])) {
+                break;
+            }
+
+            $media = $imageContents[$index];
+            $upload = $this->platform->uploadImage(
+                $url,
+                $media['contents'],
+                $media['content_type']
+            );
+
+            if (isset($upload['error'])) {
+                return new PostResult(false, null, 'TikTok image upload failed.', $upload);
+            }
+        }
+
+        return $this->platform->publishResponse($response);
     }
 
-    protected function loadVideo(string $mediaPath): array|PostResult
+    protected function loadMedia(string $mediaPath): array|PostResult
     {
         if (filter_var($mediaPath, FILTER_VALIDATE_URL)) {
-            $video = $this->platform->getMedia($mediaPath);
+            $media = $this->platform->getMedia($mediaPath);
 
-            if (isset($video['error'])) {
-                return new PostResult(false, null, 'Unable to download TikTok video.', $video);
+            if (isset($media['error'])) {
+                return new PostResult(false, null, 'Unable to download TikTok media.', $media);
             }
         } elseif (is_file($mediaPath) && is_readable($mediaPath)) {
             $contents = file_get_contents($mediaPath);
-            $video = [
+            $media = [
                 'contents' => $contents === false ? '' : $contents,
                 'content_type' => mime_content_type($mediaPath) ?: '',
             ];
         } else {
-            return new PostResult(false, null, 'TikTok video file is missing or unreadable.');
+            return new PostResult(false, null, 'TikTok media file is missing or unreadable.');
         }
 
-        if ($video['contents'] === '' || ! str_starts_with($video['content_type'], 'video/')) {
-            return new PostResult(false, null, 'TikTok requires a valid video file.');
+        if ($media['contents'] === '' || empty($media['content_type'])) {
+            return new PostResult(false, null, 'TikTok media file is invalid or empty.');
         }
 
-        return $video;
+        return $media;
     }
 
     public function schedule(Post $post): PostResult
