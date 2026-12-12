@@ -165,7 +165,7 @@ class TikTokPosts implements PostsInterface
 
         $response = $this->platform->publishPhoto([
             'media_type' => 'PHOTO',
-            'post_mode' => 'DIRECT POST',
+            'post_mode' => 'DIRECT_POST',
             'post_info' => $postInfo,
             'source_info' => [
                 'source' => 'PULL_FROM_URL',
