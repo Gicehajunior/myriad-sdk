@@ -146,60 +146,33 @@ class TikTokPosts implements PostsInterface
             return $postInfo;
         }
 
-        $imageSizes = [];
-        $imageContents = [];
+        $photoImages = [];
 
-        foreach ($mediaPaths as $index => $mediaPath) {
+        foreach ($mediaPaths as $mediaPath) {
             $media = $this->loadMedia($mediaPath);
 
             if ($media instanceof PostResult) {
                 return $media;
             }
 
-            if (str_starts_with($media['content_type'], 'video/')) {
-                return new PostResult(false, null, 'TikTok image posts cannot contain video files. Use video publishing instead.');
+            if (! str_starts_with($media['content_type'], 'image/')) {
+                return new PostResult(false, null, 'TikTok photo posts require image files only.');
             }
 
-            $imageSizes[] = [
-                'size' => 'ORIGINAL',
-                'image_size_bytes' => strlen($media['contents']),
-            ];
-
-            $imageContents[] = $media;
+            // Use the publicly accessible URL for TikTok to pull from.
+            $photoImages[] = $mediaPath;
         }
 
-        $response = $this->platform->initializeImagePublish([
+        $response = $this->platform->publishPhoto([
+            'media_type' => 'PHOTO',
+            'post_mode' => 'DIRECT POST',
             'post_info' => $postInfo,
             'source_info' => [
-                'source' => 'FILE_UPLOAD',
-                'image_sizes' => $imageSizes,
+                'source' => 'PULL_FROM_URL',
+                'photo_images' => $photoImages,
+                'photo_cover_index' => 0,
             ],
         ]);
-
-        $uploadUrl = $response['data']['upload_url'] ?? null;
-
-        if (! $uploadUrl) {
-            return $this->platform->publishResponse($response);
-        }
-
-        $uploadUrls = is_array($uploadUrl) ? $uploadUrl : [$uploadUrl];
-
-        foreach ($uploadUrls as $index => $url) {
-            if (! isset($imageContents[$index])) {
-                break;
-            }
-
-            $media = $imageContents[$index];
-            $upload = $this->platform->uploadImage(
-                $url,
-                $media['contents'],
-                $media['content_type']
-            );
-
-            if (isset($upload['error'])) {
-                return new PostResult(false, null, 'TikTok image upload failed.', $upload);
-            }
-        }
 
         return $this->platform->publishResponse($response);
     }
