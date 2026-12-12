@@ -76,12 +76,11 @@ class TikTokPosts implements PostsInterface
             return new PostResult(false, null, 'Invalid TikTok privacy level.');
         }
 
+        // Fields common to both video and photo posts.
         return [
             'title' => $post->getContent(),
             'privacy_level' => $privacyLevel,
-            'disable_duet' => (bool) ($metadata['disable_duet'] ?? false),
             'disable_comment' => (bool) ($metadata['disable_comment'] ?? false),
-            'disable_stitch' => (bool) ($metadata['disable_stitch'] ?? false),
         ];
     }
 
@@ -92,6 +91,11 @@ class TikTokPosts implements PostsInterface
         if ($postInfo instanceof PostResult) {
             return $postInfo;
         }
+
+        // Video-only fields (not valid in Photo API).
+        $metadata = $post->getMetadata();
+        $postInfo['disable_duet'] = (bool) ($metadata['disable_duet'] ?? false);
+        $postInfo['disable_stitch'] = (bool) ($metadata['disable_stitch'] ?? false);
 
         $videoPath = (string) $mediaPaths[0];
 
@@ -166,7 +170,7 @@ class TikTokPosts implements PostsInterface
             }
 
             // Use the publicly accessible URL for TikTok to pull from.
-            $photoImages[] = $mediaPath;
+            $photoImages[] = $this->platform->toPublicUrl($mediaPath);
         }
 
         $response = $this->platform->publishPhoto([

@@ -82,6 +82,29 @@ class TikTokPlatform extends BasePlatform implements PlatformInterface
         return $this->http->getBinary($url);
     }
 
+    public function toPublicUrl(string $localPath): string
+    {
+        // Already a URL — return as-is.
+        if (filter_var($localPath, FILTER_VALIDATE_URL)) {
+            return $localPath;
+        }
+
+        $baseUrl = rtrim((string) $this->config->get('media_base_url'), '/');
+
+        // Convert local storage path to public URL.
+        // e.g. /home/.../public_html/storage/app/public/social-posts/60/file.jpg
+        //      -> https://api.conquerormentors.org/storage/social-posts/60/file.jpg
+        $storageMarker = '/storage/app/public/';
+        $pos = strpos($localPath, $storageMarker);
+        if ($pos !== false) {
+            $relative = substr($localPath, $pos + strlen($storageMarker));
+            return $baseUrl . '/storage/' . ltrim($relative, '/');
+        }
+
+        // Fallback: use basename with base URL.
+        return $baseUrl . '/' . ltrim(basename($localPath), '/');
+    }
+
     public function publishResponse(array $response): PostResult
     {
         $data = $response['data'] ?? [];
