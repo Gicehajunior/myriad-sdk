@@ -66,7 +66,13 @@ class TikTokPosts implements PostsInterface
         $metadata = $post->getMetadata();
         $privacyLevel = $metadata['privacy_level'] ?? 'SELF_ONLY';
 
-        if (! in_array($privacyLevel, ['PUBLIC_TO_EVERYONE', 'MUTUAL_FOLLOW_FRIENDS', 'FOLLOWER_OF_CREATOR', 'SELF_ONLY', 'PRIVATE'], true)) {
+        // Map frontend-facing privacy labels to TikTok API values.
+        // "PRIVATE" is not a valid TikTok privacy_level — use "SELF_ONLY" instead.
+        if ($privacyLevel === 'PRIVATE') {
+            $privacyLevel = 'SELF_ONLY';
+        }
+
+        if (! in_array($privacyLevel, ['PUBLIC_TO_EVERYONE', 'MUTUAL_FOLLOW_FRIENDS', 'FOLLOWER_OF_CREATOR', 'SELF_ONLY'], true)) {
             return new PostResult(false, null, 'Invalid TikTok privacy level.');
         }
 
